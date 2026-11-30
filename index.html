@@ -1,0 +1,1697 @@
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Одесский Светлячок</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --bg-1: #071324;
+      --bg-2: #0d223d;
+      --accent: #ffd166;
+      --accent-2: #ff9f1c;
+      --card: rgba(255, 255, 255, 0.08);
+      --card-border: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: rgba(241, 245, 249, 0.68);
+      --glow: rgba(255, 209, 102, 0.35);
+    }
+
+    body.mode-on {
+      --bg-1: #0b2545;
+      --bg-2: #184e77;
+      --accent: #ffd166;
+      --accent-2: #fbbf24;
+      --glow: rgba(255, 209, 102, 0.42);
+    }
+
+    body.mode-off {
+      --bg-1: #060b16;
+      --bg-2: #101b33;
+      --accent: #7dd3fc;
+      --accent-2: #38bdf8;
+      --glow: rgba(56, 189, 248, 0.25);
+    }
+
+    body.mode-maybe {
+      --bg-1: #1e1633;
+      --bg-2: #3b1d4a;
+      --accent: #fdba74;
+      --accent-2: #f472b6;
+      --glow: rgba(251, 146, 60, 0.32);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: linear-gradient(165deg, var(--bg-1) 0%, var(--bg-2) 100%);
+      transition: background 0.8s ease;
+      overflow-x: hidden;
+    }
+
+    /* Живой фон */
+    #sky-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .scene-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .sun-orb {
+      position: absolute;
+      top: calc(var(--safe-top) + 12px);
+      right: -30px;
+      width: 190px;
+      height: 190px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 224, 130, 0.55) 0%, rgba(255, 179, 0, 0.16) 45%, transparent 72%);
+      filter: blur(2px);
+      opacity: 0;
+      transform: scale(0.8);
+      transition: opacity 0.8s ease, transform 0.8s ease;
+      animation: floatOrb 6s ease-in-out infinite;
+    }
+
+    body.mode-on .sun-orb {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    @keyframes floatOrb {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-8px) scale(1.05); }
+    }
+
+    /* Волны внизу экрана */
+    .waves-wrap {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 110px;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.45;
+    }
+
+    .wave {
+      position: absolute;
+      left: -50%;
+      width: 200%;
+      height: 100%;
+      background-repeat: repeat-x;
+      background-position: bottom;
+    }
+
+    .wave-1 {
+      animation: waveMove 12s linear infinite;
+      opacity: 0.45;
+    }
+    .wave-2 {
+      animation: waveMoveReverse 17s linear infinite;
+      opacity: 0.3;
+      bottom: -8px;
+    }
+
+    @keyframes waveMove {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(25%); }
+    }
+    @keyframes waveMoveReverse {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-25%); }
+    }
+
+    /* Контейнер приложения */
+    .app {
+      position: relative;
+      z-index: 1;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: calc(var(--safe-top) + 12px) 16px calc(var(--safe-bottom) + 28px);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Верхняя шапка */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(14px);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+      cursor: pointer;
+      transition: transform 0.2s ease;
+    }
+    .brand-badge:active { transform: scale(0.92); }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.2px;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      height: 36px;
+      min-width: 36px;
+      padding: 0 11px;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      backdrop-filter: blur(14px);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.2s ease;
+    }
+    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn.spinning svg { animation: spin 0.7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Избранные группы */
+    .fav-bar {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 2px 0;
+      scrollbar-width: none;
+    }
+    .fav-bar::-webkit-scrollbar { display: none; }
+
+    .fav-chip {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      backdrop-filter: blur(14px);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .fav-chip.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #0b1320;
+      border-color: transparent;
+      box-shadow: 0 6px 20px var(--glow);
+    }
+    .fav-chip:active { transform: scale(0.95); }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
+    }
+    .status-dot.off { background: #64748b; box-shadow: none; }
+    .status-dot.maybe { background: #fb923c; box-shadow: 0 0 8px #fb923c; }
+    .fav-chip.active .status-dot {
+      border: 1.5px solid rgba(0, 0, 0, 0.35);
+    }
+
+    /* Переключатель Сегодня / Завтра */
+    .seg-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 4px;
+      border-radius: 16px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(12px);
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 9px 10px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    .seg-btn.active {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+
+    /* Предупреждение ДТЭК */
+    .alert-banner {
+      display: none;
+      padding: 11px 14px;
+      border-radius: 16px;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #fef3c7;
+      backdrop-filter: blur(12px);
+    }
+    .alert-banner.visible { display: block; }
+
+    /* Главная карточка с циферблатом */
+    .glass-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-radius: 26px;
+      padding: 18px 16px;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.28);
+    }
+
+    .hero-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      overflow: hidden;
+    }
+
+    /* Воронцовский маяк (показывается, когда пауза) */
+    .lighthouse-wrap {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      width: 58px;
+      height: 58px;
+      opacity: 0;
+      transform: translateY(6px);
+      transition: all 0.6s ease;
+      pointer-events: none;
+    }
+    body.mode-off .lighthouse-wrap {
+      opacity: 0.9;
+      transform: translateY(0);
+    }
+    .lighthouse-beam {
+      transform-origin: 29px 18px;
+      animation: beamSweep 5s ease-in-out infinite;
+    }
+    @keyframes beamSweep {
+      0%, 100% { transform: rotate(-20deg); opacity: 0.55; }
+      50% { transform: rotate(22deg); opacity: 0.9; }
+    }
+
+    .dial-wrap {
+      position: relative;
+      width: 248px;
+      height: 248px;
+      margin: 4px auto 8px;
+      display: grid;
+      place-items: center;
+    }
+
+    .dial-svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .dial-center {
+      position: absolute;
+      inset: 34px;
+      border-radius: 50%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+      background: radial-gradient(circle, rgba(255,255,255,0.06) 0%, transparent 75%);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      background: rgba(255, 255, 255, 0.12);
+      margin-bottom: 6px;
+    }
+    body.mode-on .status-pill { color: #fde047; background: rgba(250, 204, 21, 0.16); }
+    body.mode-off .status-pill { color: #bae6fd; background: rgba(56, 189, 248, 0.16); }
+    body.mode-maybe .status-pill { color: #fed7aa; background: rgba(251, 146, 60, 0.18); }
+
+    .countdown {
+      font-size: 36px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -1px;
+      line-height: 1.05;
+      text-shadow: 0 4px 20px var(--glow);
+    }
+
+    .countdown-sub {
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.3;
+      max-width: 165px;
+    }
+
+    /* 3 мини-метрики под циферблатом */
+    .metrics-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .metric-box {
+      padding: 10px 8px;
+      border-radius: 16px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .metric-val {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .metric-lbl {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Интерактивная шкала 24 часа */
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .section-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .hour-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 5px;
+    }
+
+    .hour-cell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 2px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .hour-cell:active { transform: scale(0.92); }
+    .hour-cell.is-now {
+      border-color: #fff;
+      background: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
+    }
+    .hour-cell.selected {
+      border-color: var(--accent);
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .hour-halves {
+      width: 100%;
+      height: 18px;
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+    }
+    .half {
+      flex: 1;
+      height: 100%;
+    }
+    .half.on { background: linear-gradient(180deg, #fde047, #f59e0b); }
+    .half.off { background: rgba(15, 23, 42, 0.78); }
+    .half.maybe { background: linear-gradient(180deg, #fdba74, #c084fc); }
+
+    .hour-num {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hour-inspector {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.22);
+      font-size: 12.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Интервалы + Совет для дел */
+    .best-window {
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(74, 222, 128, 0.13);
+      border: 1px solid rgba(74, 222, 128, 0.3);
+      font-size: 12.5px;
+      color: #dcfce7;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .intervals-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .iv-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.18);
+      font-size: 13.5px;
+    }
+    .iv-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .iv-dur {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Одесская цитата */
+    .quote-card {
+      padding: 13px 15px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--card-border);
+      font-size: 13px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.9);
+      cursor: pointer;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .quote-card:active { transform: scale(0.99); }
+
+    /* Нижние действия */
+    .actions-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .action-btn {
+      padding: 13px 12px;
+      border-radius: 16px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      backdrop-filter: blur(14px);
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: transform 0.15s ease;
+    }
+    .action-btn.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #0b1320;
+      border: none;
+      box-shadow: 0 8px 24px var(--glow);
+    }
+    .action-btn:active { transform: scale(0.96); }
+    .action-btn.hidden { display: none; }
+
+    .footer-meta {
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding-bottom: 6px;
+    }
+
+    /* Модалка выбора всех групп */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(6px);
+      z-index: 50;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .sheet {
+      width: 100%;
+      max-width: 480px;
+      background: #0f1b2e;
+      border-top: 1px solid var(--card-border);
+      border-radius: 26px 26px 0 0;
+      padding: 16px 16px calc(var(--safe-bottom) + 22px);
+      transform: translateY(100%);
+      transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+      max-height: 82vh;
+      overflow-y: auto;
+    }
+    .sheet-backdrop.open .sheet { transform: translateY(0); }
+
+    .sheet-handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.25);
+      margin: 0 auto 14px;
+    }
+    .sheet-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .sheet-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .groups-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 9px;
+    }
+    .group-tile {
+      padding: 11px 10px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .group-tile.active {
+      border-color: var(--accent);
+      background: rgba(255, 209, 102, 0.16);
+    }
+    .group-tile-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .star-btn {
+      font-size: 16px;
+      padding: 2px 4px;
+      opacity: 0.75;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: calc(var(--safe-top) + 18px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-20px);
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 99;
+      white-space: nowrap;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body class="mode-on">
+  <canvas id="sky-canvas"></canvas>
+
+  <div class="scene-bg">
+    <div class="sun-orb"></div>
+    <div class="waves-wrap">
+      <svg class="wave wave-1" viewBox="0 0 1200 120" preserveAspectRatio="none">
+        <path d="M0,45 C150,95 350,0 600,45 C850,90 1050,5 1200,45 L1200,120 L0,120 Z" fill="rgba(56, 189, 248, 0.25)"/>
+      </svg>
+      <svg class="wave wave-2" viewBox="0 0 1200 120" preserveAspectRatio="none">
+        <path d="M0,65 C200,15 400,105 600,60 C800,15 1000,100 1200,60 L1200,120 L0,120 Z" fill="rgba(255, 255, 255, 0.15)"/>
+      </svg>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Готово</div>
+
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" id="mood-tap" title="Одесса">🌊</div>
+        <div>
+          <div class="brand-title">Одесса • Светлячок</div>
+          <div class="brand-sub" id="date-subtitle">Загрузка графика...</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="btn-refresh" aria-label="Обновить">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
+            <path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btn-all-groups">⚙️ Группы</button>
+      </div>
+    </header>
+
+    <section class="fav-bar" id="fav-bar"></section>
+
+    <section class="seg-tabs">
+      <button class="seg-btn active" id="tab-today">☀️ Сегодня</button>
+      <button class="seg-btn" id="tab-tomorrow">📅 Завтра</button>
+    </section>
+
+    <div class="alert-banner" id="alert-banner"></div>
+
+    <section class="glass-card hero-card">
+      <!-- Воронцовский маяк для режима паузы -->
+      <svg class="lighthouse-wrap" viewBox="0 0 64 64" fill="none">
+        <polygon class="lighthouse-beam" points="29,18 -15,4 -15,32" fill="url(#beamGrad)"/>
+        <defs>
+          <linearGradient id="beamGrad" x1="29" y1="18" x2="-15" y2="18" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#fde047" stop-opacity="0.75"/>
+            <stop offset="100%" stop-color="#fde047" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="M25 54 L27 22 L37 22 L39 54 Z" fill="#e2e8f0"/>
+        <path d="M26.5 40 L37.5 40 L38 45 L26 45 Z" fill="#ef4444"/>
+        <path d="M27 28 L37 28 L37.3 33 L26.7 33 Z" fill="#ef4444"/>
+        <rect x="26" y="14" width="12" height="8" rx="2" fill="#fef08a"/>
+        <path d="M24 14 L32 8 L40 14 Z" fill="#ef4444"/>
+        <rect x="20" y="54" width="24" height="4" rx="2" fill="#94a3b8"/>
+      </svg>
+
+      <div class="dial-wrap">
+        <svg class="dial-svg" viewBox="0 0 280 280" id="dial-svg"></svg>
+        <div class="dial-center">
+          <div class="status-pill" id="hero-pill">☀️ Загрузка</div>
+          <div class="countdown" id="hero-timer">--:--:--</div>
+          <div class="countdown-sub" id="hero-sub">Читаем данные ДТЭК...</div>
+        </div>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-box">
+          <div class="metric-val" id="m-light">--</div>
+          <div class="metric-lbl">Со светом</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-val" id="m-off">--</div>
+          <div class="metric-lbl">Без света</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-val" id="m-group">--</div>
+          <div class="metric-lbl">Группа</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="glass-card">
+      <div class="section-head">
+        <div class="section-title">⏱ Сутки по часам</div>
+        <div class="section-hint">нажми на любой час</div>
+      </div>
+      <div class="hour-grid" id="hour-grid"></div>
+      <div class="hour-inspector" id="hour-inspector">
+        <span>Выбери час выше для деталей</span>
+        <span>☀️ / 🕯</span>
+      </div>
+    </section>
+
+    <section class="glass-card">
+      <div class="section-head">
+        <div class="section-title">🔌 Интервалы и планы</div>
+        <div class="section-hint" id="day-badge">Сегодня</div>
+      </div>
+      <div class="best-window" id="best-window" style="display:none;"></div>
+      <div class="intervals-list" id="intervals-list"></div>
+    </section>
+
+    <div class="quote-card" id="quote-card">
+      <span style="font-size:18px;">💬</span>
+      <span id="quote-text">Одесса улыбается даже в пасмурный день — нажми для новой фразы!</span>
+    </div>
+
+    <div class="actions-row">
+      <button class="action-btn primary hidden" id="btn-homescreen">📲 На экран домой</button>
+      <button class="action-btn" id="btn-share">📤 Поделиться</button>
+    </div>
+
+    <div class="footer-meta" id="footer-meta">Данные: ДТЭК Одеські електромережі</div>
+  </main>
+
+  <!-- Модальное окно выбора группы -->
+  <div class="sheet-backdrop" id="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Одесса • Все группы ДТЭК</div>
+      <div class="sheet-sub">Нажми на группу для просмотра, а на ★ — чтобы закрепить наверху.</div>
+      <div class="groups-grid" id="groups-grid"></div>
+    </div>
+  </div>
+
+  <script>
+    const JSON_URL = 'https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/odesa.json';
+    const KYIV_TZ = 'Europe/Kyiv';
+    const RU_DAYS = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
+    const QUOTES = {
+      on: [
+        'Как говорят на Дерибасовской: когда в доме есть свет — уже праздник! ✨',
+        'Свет на месте — самое время сварить кофе и вдохнуть морской воздух ☕🌊',
+        'Пусть в доме будет так же тепло и ярко, как на Ланжероне в июле ☀️',
+        'Одесса сияет! Все дела сегодня точно успеются 💛'
+      ],
+      off: [
+        'Пока город на тихой паузе — завариваем чай, зажигаем свечу и отдыхаем от экранов 🕯',
+        'В Одессе даже темнота уютная — как спокойный вечер у Чёрного моря 🌊',
+        'Маяк светит, пауэрбанк держит строй — свет уже в пути! ✨',
+        'Маленькая перезагрузка без суеты: время для пледа и близких 💙'
+      ],
+      maybe: [
+        'Переменная облачность в розетке — держим гаджеты заряженными на всякий случай 🌤',
+        'Сейчас возможны колебания: стирку лучше отложить на гарантированное окно 🧺'
+      ]
+    };
+
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
+    const state = {
+      data: null,
+      group: 'GPV6.2',
+      dayMode: 'today',
+      favorites: ['GPV6.2'],
+      selectedHour: null,
+      quoteIdx: 0
+    };
+
+    // ===== Утилиты времени Киева =====
+    function getKyivNowParts(dateObj = new Date()) {
+      const fmt = new Intl.DateTimeFormat('en-GB', {
+        timeZone: KYIV_TZ,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hour12: false
+      });
+      const parts = Object.fromEntries(fmt.formatToParts(dateObj).map(p => [p.type, p.value]));
+      const hour = Number(parts.hour === '24' ? 0 : parts.hour);
+      const minute = Number(parts.minute);
+      const second = Number(parts.second);
+      const dateStr = `${parts.year}-${parts.month}-${parts.day}`;
+      const dispDate = `${parts.day}.${parts.month}.${parts.year}`;
+      const utcDay = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day))).getUTCDay();
+      const dow = utcDay === 0 ? 7 : utcDay;
+      return { dateStr, dispDate, hour, minute, second, dow, weekdayRu: RU_DAYS[utcDay] };
+    }
+
+    function getTomorrowParts(todayParts) {
+      const [y, m, d] = todayParts.dateStr.split('-').map(Number);
+      const noon = new Date(Date.UTC(y, m - 1, d + 1, 12, 0, 0));
+      return getKyivNowParts(noon);
+    }
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function slotToTime(s) {
+      if (s === 48) return '24:00';
+      const idx = ((s % 48) + 48) % 48;
+      return `${pad2(Math.floor(idx / 2))}:${idx % 2 === 0 ? '00' : '30'}`;
+    }
+    function formatDur(mins) {
+      const m = Math.max(0, Math.round(mins));
+      const h = Math.floor(m / 60);
+      const r = m % 60;
+      if (h > 0 && r > 0) return `${h} ч ${r} мин`;
+      if (h > 0) return `${h} ч`;
+      return `${r} мин`;
+    }
+
+    // ===== Хранилище (CloudStorage + localStorage) =====
+    function loadSavedPrefs(cb) {
+      let local = {};
+      try { local = JSON.parse(localStorage.getItem('odessa_svet_prefs') || '{}'); } catch (e) {}
+      if (local.group) state.group = local.group;
+      if (Array.isArray(local.favorites) && local.favorites.length) state.favorites = local.favorites;
+
+      if (tg && tg.CloudStorage) {
+        tg.CloudStorage.getItems(['group', 'favorites'], (err, vals) => {
+          if (!err && vals) {
+            if (vals.group) state.group = vals.group;
+            if (vals.favorites) {
+              try {
+                const fav = JSON.parse(vals.favorites);
+                if (Array.isArray(fav) && fav.length) state.favorites = fav;
+              } catch (e) {}
+            }
+          }
+          cb();
+        });
+      } else {
+        cb();
+      }
+    }
+
+    function savePrefs() {
+      const payload = { group: state.group, favorites: state.favorites };
+      try { localStorage.setItem('odessa_svet_prefs', JSON.stringify(payload)); } catch (e) {}
+      if (tg && tg.CloudStorage) {
+        try {
+          tg.CloudStorage.setItem('group', state.group);
+          tg.CloudStorage.setItem('favorites', JSON.stringify(state.favorites));
+        } catch (e) {}
+      }
+    }
+
+    function parseLaunchParams() {
+      const params = new URLSearchParams(window.location.search);
+      const g = params.get('group');
+      const d = params.get('day');
+      if (g) state.group = g.startsWith('GPV') ? g : 'GPV' + g;
+      if (d === 'tomorrow' || d === 'today') state.dayMode = d;
+
+      const sp = tg?.initDataUnsafe?.start_param;
+      if (sp) {
+        if (sp.includes('tomorrow')) state.dayMode = 'tomorrow';
+        const m = sp.match(/(\d+[_.]\d+)/);
+        if (m) state.group = 'GPV' + m[1].replace('_', '.');
+      }
+      if (!state.favorites.includes(state.group)) {
+        state.favorites.unshift(state.group);
+        state.favorites = state.favorites.slice(0, 5);
+      }
+    }
+
+    // ===== Работа с графиками =====
+    function normalizeGroupList(data) {
+      let keys = Object.keys(data?.preset?.sch_names || {});
+      if (!keys.length && data?.fact?.data) {
+        const firstDay = Object.keys(data.fact.data)[0];
+        if (firstDay) keys = Object.keys(data.fact.data[firstDay]);
+      }
+      keys = keys.filter(k => k.startsWith('GPV'));
+      if (!keys.length) {
+        for (let i = 1; i <= 6; i++) keys.push(`GPV${i}.1`, `GPV${i}.2`);
+      }
+      return keys.sort((a, b) => {
+        const ma = a.match(/(\d+)\.(\d+)/);
+        const mb = b.match(/(\d+)\.(\d+)/);
+        if (!ma || !mb) return a.localeCompare(b);
+        return (Number(ma[1]) - Number(mb[1])) || (Number(ma[2]) - Number(mb[2]));
+      });
+    }
+
+    function resolveFactKey(factData, targetDateStr) {
+      if (!factData) return null;
+      for (const k of Object.keys(factData)) {
+        const ts = Number(k);
+        if (!Number.isNaN(ts)) {
+          if (getKyivNowParts(new Date(ts * 1000)).dateStr === targetDateStr) return k;
+        }
+      }
+      return null;
+    }
+
+    function extractSlots(dayGroupObj) {
+      const slots = [];
+      for (let h = 1; h <= 24; h++) {
+        const v = String(dayGroupObj?.[String(h)] || 'yes');
+        if (v === 'yes') slots.push('on', 'on');
+        else if (v === 'no') slots.push('off', 'off');
+        else if (v === 'maybe') slots.push('maybe', 'maybe');
+        else if (v === 'first') slots.push('off', 'on');
+        else if (v === 'second') slots.push('on', 'off');
+        else if (v === 'mfirst') slots.push('maybe', 'on');
+        else if (v === 'msecond') slots.push('on', 'maybe');
+        else slots.push('maybe', 'maybe');
+      }
+      return slots;
+    }
+
+    function getDaySlots(groupKey, mode) {
+      const nowParts = getKyivNowParts();
+      const tmrwParts = getTomorrowParts(nowParts);
+      const target = mode === 'tomorrow' ? tmrwParts : nowParts;
+      const factKey = resolveFactKey(state.data?.fact?.data, target.dateStr);
+
+      if (factKey && state.data.fact.data[factKey]?.[groupKey]) {
+        return { slots: extractSlots(state.data.fact.data[factKey][groupKey]), isPreset: false, parts: target };
+      }
+      const presetObj = state.data?.preset?.data?.[groupKey]?.[String(target.dow)];
+      if (presetObj) {
+        return { slots: extractSlots(presetObj), isPreset: true, parts: target };
+      }
+      return { slots: null, isPreset: false, parts: target };
+    }
+
+    function getGroupLiveStatus(groupKey) {
+      const nowParts = getKyivNowParts();
+      const { slots } = getDaySlots(groupKey, 'today');
+      if (!slots) return 'on';
+      const idx = Math.min(47, Math.floor((nowParts.hour * 60 + nowParts.minute) / 30));
+      return slots[idx];
+    }
+
+    function mergeIntervals(slots) {
+      const res = [];
+      let start = 0;
+      for (let i = 1; i <= slots.length; i++) {
+        if (i === slots.length || slots[i] !== slots[start]) {
+          res.push({ status: slots[start], start, end: i });
+          start = i;
+        }
+      }
+      return res;
+    }
+
+    // ===== Рендер SVG-циферблата (48 слотов по 30 минут) =====
+    function polarToXY(cx, cy, r, deg) {
+      const rad = (deg * Math.PI) / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function describeArc(cx, cy, r, startDeg, endDeg) {
+      const s = polarToXY(cx, cy, r, startDeg);
+      const e = polarToXY(cx, cy, r, endDeg);
+      const largeArc = endDeg - startDeg <= 180 ? '0' : '1';
+      return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)}`;
+    }
+
+    function renderDial(slots, curSlot, isToday, nowFractionDeg) {
+      const svg = document.getElementById('dial-svg');
+      const cx = 140, cy = 140, r = 108;
+      let html = `
+        <defs>
+          <filter id="goldGlow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="2.6" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+      `;
+
+      const step = 360 / 48; // 7.5 deg
+      const gap = 1.4;
+
+      for (let i = 0; i < 48; i++) {
+        const startDeg = -90 + i * step + gap / 2;
+        const endDeg = -90 + (i + 1) * step - gap / 2;
+        const st = slots[i];
+
+        let stroke = 'rgba(148, 163, 184, 0.2)';
+        let filterAttr = '';
+        let opacity = 1;
+
+        if (st === 'on') {
+          stroke = '#ffd166';
+          filterAttr = 'filter="url(#goldGlow)"';
+        } else if (st === 'maybe') {
+          stroke = '#fb923c';
+        } else {
+          stroke = 'rgba(15, 23, 42, 0.65)';
+        }
+
+        if (isToday && i < curSlot) {
+          opacity = st === 'on' ? 0.38 : 0.45;
+        }
+        if (isToday && i === curSlot) {
+          opacity = 1;
+        }
+
+        html += `<path d="${describeArc(cx, cy, r, startDeg, endDeg)}" fill="none" stroke="${stroke}" stroke-width="14" stroke-linecap="butt" opacity="${opacity}" ${st === 'on' && (!isToday || i >= curSlot) ? filterAttr : ''}/>`;
+      }
+
+      // Метки 00, 06, 12, 18
+      const labels = [
+        { txt: '00', deg: -90 },
+        { txt: '06', deg: 0 },
+        { txt: '12', deg: 90 },
+        { txt: '18', deg: 180 }
+      ];
+      labels.forEach(l => {
+        const p = polarToXY(cx, cy, r + 21, l.deg);
+        html += `<text x="${p.x.toFixed(1)}" y="${(p.y + 4).toFixed(1)}" text-anchor="middle" fill="rgba(255,255,255,0.55)" font-size="11" font-weight="700">${l.txt}</text>`;
+      });
+
+      // Индикатор «сейчас»
+      if (isToday) {
+        const p = polarToXY(cx, cy, r, nowFractionDeg);
+        html += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="8" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>`;
+      }
+
+      svg.innerHTML = html;
+    }
+
+    // ===== Основной рендер =====
+    function renderAll() {
+      if (!state.data) return;
+      const nowParts = getKyivNowParts();
+      const todayRes = getDaySlots(state.group, 'today');
+      const tmrwRes = getDaySlots(state.group, 'tomorrow');
+      const activeRes = state.dayMode === 'tomorrow' ? tmrwRes : todayRes;
+
+      // Кнопки вкладок
+      document.getElementById('tab-today').classList.toggle('active', state.dayMode === 'today');
+      document.getElementById('tab-tomorrow').classList.toggle('active', state.dayMode === 'tomorrow');
+
+      // Подзаголовок даты
+      const grpLabel = state.group.replace(/^GPV/, '');
+      document.getElementById('date-subtitle').textContent =
+        `${activeRes.parts.weekdayRu}, ${activeRes.parts.dispDate} • Группа ${grpLabel}`;
+      document.getElementById('day-badge').textContent =
+        (state.dayMode === 'tomorrow' ? 'Завтра' : 'Сегодня') + (activeRes.isPreset ? ' (шаблон)' : '');
+
+      // Экстренное объявление ДТЭК
+      const att = state.data.attentionText || '';
+      const lowAtt = att.toLowerCase();
+      const isEmergency = lowAtt.includes('екстрені') || lowAtt.includes('аварійні') || lowAtt.includes('не діють');
+      const bannerEl = document.getElementById('alert-banner');
+      if (att && isEmergency) {
+        bannerEl.textContent = '🚨 ДТЭК предупреждает: ' + att.replace(/\s+/g, ' ').slice(0, 200);
+        bannerEl.classList.add('visible');
+      } else {
+        bannerEl.classList.remove('visible');
+      }
+
+      // Избранные чипсы наверху
+      renderFavChips();
+
+      const slots = activeRes.slots;
+      if (!slots) {
+        document.getElementById('hero-pill').textContent = '🕒 Ожидание';
+        document.getElementById('hero-timer').textContent = '--:--';
+        document.getElementById('hero-sub').textContent = 'График на этот день ещё готовится';
+        document.getElementById('dial-svg').innerHTML = '';
+        document.getElementById('hour-grid').innerHTML = '';
+        document.getElementById('intervals-list').innerHTML = '<div class="iv-row">Официальный график ещё не опубликован.</div>';
+        return;
+      }
+
+      const nowMins = nowParts.hour * 60 + nowParts.minute;
+      const curSlot = Math.min(47, Math.floor(nowMins / 30));
+      const curStatus = todayRes.slots ? todayRes.slots[curSlot] : 'on';
+
+      // Тема страницы зависит от текущего статуса прямо сейчас!
+      document.body.classList.remove('mode-on', 'mode-off', 'mode-maybe');
+      document.body.classList.add(`mode-${curStatus}`);
+
+      if (tg) {
+        const hdrColor = curStatus === 'on' ? '#0b2545' : (curStatus === 'off' ? '#060b16' : '#1e1633');
+        try {
+          tg.setHeaderColor(hdrColor);
+          tg.setBackgroundColor(hdrColor);
+        } catch (e) {}
+      }
+
+      const nowFracDeg = -90 + ((nowMins + nowParts.second / 60) / 1440) * 360;
+      renderDial(slots, curSlot, state.dayMode === 'today', nowFracDeg);
+      updateLiveTimer();
+
+      // Метрики
+      const onSlots = slots.filter(s => s === 'on').length;
+      const offSlots = slots.filter(s => s === 'off').length;
+      document.getElementById('m-light').textContent = formatDur(onSlots * 30);
+      document.getElementById('m-off').textContent = formatDur(offSlots * 30);
+      document.getElementById('m-group').textContent = grpLabel;
+
+      // Почасовая сетка
+      renderHourGrid(slots, curSlot, state.dayMode === 'today');
+
+      // Интервалы и лучшее окно
+      renderIntervals(slots, curSlot, state.dayMode === 'today');
+
+      // Цитата
+      updateQuote(curStatus);
+
+      // Футер
+      const upd = state.data.fact?.update || '';
+      document.getElementById('footer-meta').textContent =
+        (upd ? `Данные ДТЭК от ${upd} • ` : '') + 'Одесса, Украина';
+    }
+
+    function updateLiveTimer() {
+      if (!state.data) return;
+      const nowParts = getKyivNowParts();
+      const todayRes = getDaySlots(state.group, 'today');
+      const tmrwRes = getDaySlots(state.group, 'tomorrow');
+
+      if (!todayRes.slots) return;
+
+      const nowSecOfDay = nowParts.hour * 3600 + nowParts.minute * 60 + nowParts.second;
+      const curSlot = Math.min(47, Math.floor(nowSecOfDay / 1800));
+
+      const pillEl = document.getElementById('hero-pill');
+      const timerEl = document.getElementById('hero-timer');
+      const subEl = document.getElementById('hero-sub');
+
+      if (state.dayMode === 'tomorrow') {
+        const tSlots = tmrwRes.slots || [];
+        const onPct = Math.round((tSlots.filter(s => s === 'on').length / 48) * 100);
+        pillEl.textContent = tmrwRes.isPreset ? '📋 Шаблон на завтра' : '📅 График на завтра';
+        timerEl.textContent = `${onPct}%`;
+        subEl.textContent = 'со светом завтра за сутки';
+        return;
+      }
+
+      const curStatus = todayRes.slots[curSlot];
+      const combined = todayRes.slots.concat(tmrwRes.slots || []);
+      let nextIdx = -1;
+      for (let j = curSlot + 1; j < combined.length; j++) {
+        if (combined[j] !== curStatus) {
+          nextIdx = j;
+          break;
+        }
+      }
+
+      if (curStatus === 'on') pillEl.textContent = '☀️ Свет есть';
+      else if (curStatus === 'off') pillEl.textContent = '🕯 Пауза';
+      else pillEl.textContent = '🌤 Возможно';
+
+      if (nextIdx === -1) {
+        timerEl.textContent = '24:00+';
+        subEl.textContent = curStatus === 'on'
+          ? 'До конца известных суток без отключений 🎉'
+          : 'Ожидаем обновления графика';
+      } else {
+        const diffSec = Math.max(0, nextIdx * 1800 - nowSecOfDay);
+        const hh = Math.floor(diffSec / 3600);
+        const mm = Math.floor((diffSec % 3600) / 60);
+        const ss = diffSec % 60;
+        timerEl.textContent = `${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
+
+        const targetTime = slotToTime(nextIdx % 48) + (nextIdx >= 48 ? ' (завтра)' : '');
+        if (curStatus === 'on') {
+          subEl.textContent = (combined[nextIdx] === 'off' ? 'до отключения в ' : 'до вероятной зоны в ') + targetTime;
+        } else if (curStatus === 'off') {
+          subEl.textContent = `свет вернётся в ${targetTime} ✨`;
+        } else {
+          subEl.textContent = `следующее изменение в ${targetTime}`;
+        }
+      }
+    }
+
+    function renderFavChips() {
+      const bar = document.getElementById('fav-bar');
+      bar.innerHTML = '';
+      state.favorites.forEach(g => {
+        const btn = document.createElement('button');
+        btn.className = 'fav-chip' + (g === state.group ? ' active' : '');
+        const st = getGroupLiveStatus(g);
+
+        const dot = document.createElement('span');
+        dot.className = 'status-dot ' + st;
+        const lbl = document.createElement('span');
+        lbl.textContent = g.replace(/^GPV/, '');
+
+        btn.appendChild(dot);
+        btn.appendChild(lbl);
+        btn.onclick = () => selectGroup(g);
+        bar.appendChild(btn);
+      });
+
+      const addBtn = document.createElement('button');
+      addBtn.className = 'fav-chip';
+      addBtn.textContent = '＋ Ещё';
+      addBtn.onclick = openGroupSheet;
+      bar.appendChild(addBtn);
+    }
+
+    function renderHourGrid(slots, curSlot, isToday) {
+      const grid = document.getElementById('hour-grid');
+      grid.innerHTML = '';
+      const curHour = Math.floor(curSlot / 2);
+
+      for (let h = 0; h < 24; h++) {
+        const cell = document.createElement('div');
+        const isNow = isToday && h === curHour;
+        const isSel = state.selectedHour === h;
+        cell.className = 'hour-cell' + (isNow ? ' is-now' : '') + (isSel ? ' selected' : '');
+
+        const halves = document.createElement('div');
+        halves.className = 'hour-halves';
+        const h1 = document.createElement('div');
+        h1.className = 'half ' + slots[h * 2];
+        const h2 = document.createElement('div');
+        h2.className = 'half ' + slots[h * 2 + 1];
+        halves.appendChild(h1);
+        halves.appendChild(h2);
+
+        const num = document.createElement('div');
+        num.className = 'hour-num';
+        num.textContent = pad2(h);
+
+        cell.appendChild(halves);
+        cell.appendChild(num);
+        cell.onclick = () => {
+          haptic('light');
+          state.selectedHour = h;
+          renderHourGrid(slots, curSlot, isToday);
+          updateInspector(slots, h);
+        };
+        grid.appendChild(cell);
+      }
+
+      updateInspector(slots, state.selectedHour !== null ? state.selectedHour : (isToday ? curHour : 12));
+    }
+
+    function updateInspector(slots, h) {
+      const el = document.getElementById('hour-inspector');
+      const mapTxt = { on: '☀️ свет есть', off: '🕯 пауза', maybe: '🌤 возможно' };
+      const s1 = slots[h * 2];
+      const s2 = slots[h * 2 + 1];
+      const left = document.createElement('span');
+      left.textContent = `${pad2(h)}:00 – ${pad2(h + 1)}:00`;
+      left.style.fontWeight = '700';
+
+      const right = document.createElement('span');
+      if (s1 === s2) {
+        right.textContent = mapTxt[s1];
+      } else {
+        right.textContent = `${pad2(h)}:00 ${mapTxt[s1]} • ${pad2(h)}:30 ${mapTxt[s2]}`;
+      }
+      el.innerHTML = '';
+      el.appendChild(left);
+      el.appendChild(right);
+    }
+
+    function renderIntervals(slots, curSlot, isToday) {
+      const ivs = mergeIntervals(slots);
+      const list = document.getElementById('intervals-list');
+      list.innerHTML = '';
+
+      // Поиск лучшего окна со светом (от 2 часов) среди оставшегося времени
+      const startFrom = isToday ? curSlot : 0;
+      let bestOn = null;
+      ivs.filter(iv => iv.status === 'on' && iv.end > startFrom).forEach(iv => {
+        const effStart = Math.max(iv.start, startFrom);
+        const len = iv.end - effStart;
+        if (!bestOn || len > bestOn.len) {
+          bestOn = { start: effStart, end: iv.end, len };
+        }
+      });
+
+      const bestEl = document.getElementById('best-window');
+      if (bestOn && bestOn.len >= 4) {
+        bestEl.style.display = 'flex';
+        bestEl.textContent = `🧺 Лучшее окно для дел: ${slotToTime(bestOn.start)} – ${slotToTime(bestOn.end)} (${formatDur(bestOn.len * 30)})`;
+      } else {
+        bestEl.style.display = 'none';
+      }
+
+      const offAndMaybe = ivs.filter(iv => iv.status !== 'on');
+      if (offAndMaybe.length === 0) {
+        const row = document.createElement('div');
+        row.className = 'iv-row';
+        row.textContent = '🎉 Ни одного отключения! Целый день со светом!';
+        list.appendChild(row);
+        return;
+      }
+
+      offAndMaybe.forEach(iv => {
+        const row = document.createElement('div');
+        row.className = 'iv-row';
+        const left = document.createElement('div');
+        left.className = 'iv-left';
+        left.textContent = (iv.status === 'off' ? '🔌 ' : '🌫 ') + `${slotToTime(iv.start)} – ${slotToTime(iv.end)}`;
+
+        const dur = document.createElement('div');
+        dur.className = 'iv-dur';
+        dur.textContent = formatDur((iv.end - iv.start) * 30);
+
+        row.appendChild(left);
+        row.appendChild(dur);
+        list.appendChild(row);
+      });
+    }
+
+    function updateQuote(status) {
+      const pool = QUOTES[status] || QUOTES.on;
+      document.getElementById('quote-text').textContent = pool[state.quoteIdx % pool.length];
+    }
+
+    // ===== Модалка всех групп =====
+    function openGroupSheet() {
+      haptic('light');
+      const grid = document.getElementById('groups-grid');
+      grid.innerHTML = '';
+      const allGroups = normalizeGroupList(state.data);
+
+      allGroups.forEach(g => {
+        const tile = document.createElement('div');
+        tile.className = 'group-tile' + (g === state.group ? ' active' : '');
+
+        const left = document.createElement('div');
+        left.className = 'group-tile-left';
+        const dot = document.createElement('span');
+        dot.className = 'status-dot ' + getGroupLiveStatus(g);
+        const lbl = document.createElement('span');
+        lbl.textContent = g.replace(/^GPV/, '');
+        left.appendChild(dot);
+        left.appendChild(lbl);
+
+        const star = document.createElement('span');
+        star.className = 'star-btn';
+        const isFav = state.favorites.includes(g);
+        star.textContent = isFav ? '★' : '☆';
+        star.style.color = isFav ? '#ffd166' : 'rgba(255,255,255,0.45)';
+        star.onclick = (e) => {
+          e.stopPropagation();
+          haptic('medium');
+          if (state.favorites.includes(g)) {
+            if (state.favorites.length > 1) {
+              state.favorites = state.favorites.filter(x => x !== g);
+            }
+          } else {
+            state.favorites.push(g);
+            if (state.favorites.length > 6) state.favorites.shift();
+          }
+          savePrefs();
+          openGroupSheet();
+          renderFavChips();
+        };
+
+        tile.appendChild(left);
+        tile.appendChild(star);
+        tile.onclick = () => {
+          selectGroup(g);
+          closeGroupSheet();
+        };
+        grid.appendChild(tile);
+      });
+
+      document.getElementById('sheet-backdrop').classList.add('open');
+    }
+
+    function closeGroupSheet() {
+      document.getElementById('sheet-backdrop').classList.remove('open');
+    }
+
+    function selectGroup(g) {
+      haptic('light');
+      state.group = g;
+      state.selectedHour = null;
+      savePrefs();
+      renderAll();
+    }
+
+    // ===== Загрузка JSON с GitHub =====
+    async function loadSchedule(manual = false) {
+      const btn = document.getElementById('btn-refresh');
+      if (manual) btn.classList.add('spinning');
+      try {
+        const res = await fetch(`${JSON_URL}?v=${manual ? Date.now() : Math.floor(Date.now() / 60000)}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const raw = await res.json();
+        state.data = {
+          fact: raw.fact || {},
+          preset: raw.preset || {},
+          attentionText: raw.attention?.text || ''
+        };
+        renderAll();
+        if (manual) showToast('✨ График обновлён');
+      } catch (err) {
+        showToast('⚠️ Не удалось загрузить данные');
+      } finally {
+        btn.classList.remove('spinning');
+      }
+    }
+
+    // ===== Звёздный / солнечный Canvas-фон =====
+    function initSkyCanvas() {
+      const canvas = document.getElementById('sky-canvas');
+      const ctx = canvas.getContext('2d');
+      let w, h;
+      const particles = Array.from({ length: 42 }, () => ({
+        x: Math.random(),
+        y: Math.random() * 0.78,
+        r: Math.random() * 1.6 + 0.5,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.015 + Math.random() * 0.025
+      }));
+
+      function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      function draw() {
+        ctx.clearRect(0, 0, w, h);
+        const isOff = document.body.classList.contains('mode-off');
+        particles.forEach(p => {
+          p.phase += p.speed;
+          const alpha = (Math.sin(p.phase) * 0.5 + 0.5) * (isOff ? 0.85 : 0.25);
+          ctx.beginPath();
+          ctx.arc(p.x * w, p.y * h, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = isOff ? `rgba(224, 242, 254, ${alpha})` : `rgba(255, 236, 179, ${alpha})`;
+          ctx.fill();
+        });
+        requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
+    // ===== Telegram интеграция & события =====
+    function haptic(style = 'light') {
+      try { tg?.HapticFeedback?.impactOccurred(style); } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function applySafeAreas() {
+      if (!tg) return;
+      const sa = tg.safeAreaInset || {};
+      const csa = tg.contentSafeAreaInset || {};
+      const top = (sa.top || 0) + (csa.top || 0);
+      const bottom = (sa.bottom || 0) + (csa.bottom || 0);
+      if (top > 0) document.documentElement.style.setProperty('--safe-top', top + 'px');
+      if (bottom > 0) document.documentElement.style.setProperty('--safe-bottom', bottom + 'px');
+    }
+
+    function setupHomeScreenButton() {
+      if (!tg || !tg.checkHomeScreenStatus || !tg.addToHomeScreen) return;
+      try {
+        tg.checkHomeScreenStatus(status => {
+          const btn = document.getElementById('btn-homescreen');
+          if (status === 'missed' || status === 'unknown') {
+            btn.classList.remove('hidden');
+            btn.onclick = () => {
+              haptic('medium');
+              tg.addToHomeScreen();
+            };
+          }
+        });
+        tg.onEvent('homeScreenAdded', () => {
+          document.getElementById('btn-homescreen').classList.add('hidden');
+          showToast('🎉 Иконка добавлена на главный экран!');
+        });
+      } catch (e) {}
+    }
+
+    // Привязка кнопок
+    document.getElementById('tab-today').onclick = () => {
+      haptic('light');
+      state.dayMode = 'today';
+      state.selectedHour = null;
+      renderAll();
+    };
+    document.getElementById('tab-tomorrow').onclick = () => {
+      haptic('light');
+      state.dayMode = 'tomorrow';
+      state.selectedHour = null;
+      renderAll();
+    };
+    document.getElementById('btn-refresh').onclick = () => {
+      haptic('light');
+      loadSchedule(true);
+    };
+    document.getElementById('btn-all-groups').onclick = openGroupSheet;
+    document.getElementById('sheet-backdrop').onclick = (e) => {
+      if (e.target.id === 'sheet-backdrop') closeGroupSheet();
+    };
+    document.getElementById('quote-card').onclick = () => {
+      haptic('light');
+      state.quoteIdx++;
+      updateQuote(getGroupLiveStatus(state.group));
+    };
+    document.getElementById('mood-tap').onclick = () => {
+      haptic('medium');
+      state.quoteIdx++;
+      updateQuote(getGroupLiveStatus(state.group));
+      showToast('🌊 Одесса держится и сияет!');
+    };
+
+    document.getElementById('btn-share').onclick = async () => {
+      haptic('light');
+      const res = getDaySlots(state.group, state.dayMode);
+      const grpLabel = state.group.replace(/^GPV/, '');
+      if (!res.slots) return;
+      const offIvs = mergeIntervals(res.slots).filter(i => i.status === 'off');
+      const lines = [
+        `🌊 Одесса • Группа ${grpLabel} (${state.dayMode === 'tomorrow' ? 'Завтра' : 'Сегодня'}, ${res.parts.dispDate})`,
+        offIvs.length
+          ? '🔌 Отключения:\n' + offIvs.map(i => `• ${slotToTime(i.start)} – ${slotToTime(i.end)}`).join('\n')
+          : '☀️ Без отключений!'
+      ];
+      const txt = lines.join('\n');
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast('📋 График скопирован!');
+      } catch (e) {
+        if (navigator.share) navigator.share({ text: txt }).catch(() => {});
+      }
+    };
+
+    // Свайп влево/вправо для Сегодня / Завтра
+    let touchStartX = 0;
+    document.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].screenX; }, { passive: true });
+    document.addEventListener('touchend', e => {
+      const dx = e.changedTouches[0].screenX - touchStartX;
+      if (Math.abs(dx) > 75) {
+        state.dayMode = dx < 0 ? 'tomorrow' : 'today';
+        state.selectedHour = null;
+        haptic('light');
+        renderAll();
+      }
+    }, { passive: true });
+
+    // Старт!
+    (function bootstrap() {
+      initSkyCanvas();
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        applySafeAreas();
+        tg.onEvent('safeAreaChanged', applySafeAreas);
+        tg.onEvent('contentSafeAreaChanged', applySafeAreas);
+        tg.onEvent('fullscreenChanged', applySafeAreas);
+        if (['android', 'ios'].includes(tg.platform) && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && tg.requestFullscreen) {
+          try { tg.requestFullscreen(); } catch (e) {}
+        }
+        setupHomeScreenButton();
+      }
+
+      loadSavedPrefs(() => {
+        parseLaunchParams();
+        loadSchedule(false);
+        setInterval(updateLiveTimer, 1000);
+        setInterval(() => loadSchedule(false), 180000);
+      });
+    })();
+  </script>
+</body>
+</html>
+```
