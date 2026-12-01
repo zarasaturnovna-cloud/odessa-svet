@@ -1,0 +1,10 @@
+{
+  "name": "Одесский Светлячок",
+  "short_name": "Светлячок",
+  "description": "Графики отключений света в Одессе, места, дела на свет, погода и море",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#071324",
+  "theme_color": "#071324",
+  "lang": "ru"
+}
