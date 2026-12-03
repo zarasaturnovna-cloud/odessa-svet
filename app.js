@@ -1,5 +1,7 @@
 (() => {
   const JSON_URL = 'https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/odesa.json';
+  const SVITLO_PROXY_URL = 'https://dtek-api.svitlo-proxy.workers.dev/';
+  const MRKAKTUZ_URL = 'https://raw.githubusercontent.com/mrkaktuz/outages-data/data/dtek-oem.json';
   const SVITLOBOT_BASE = 'https://raw.githubusercontent.com/Svitlobot-official/timetables/main/odesa/';
   const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbw8FMXWBuPnsY_EmxycA__NlXuMm0xduFKk2MJU7hufI3G0oQ5SlwaOgR_Wn3aNt0o3/exec';
   const WEATHER_URL = 'https://api.open-meteo.com/v1/forecast?latitude=46.4825&longitude=30.7233&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min&timezone=Europe%2FKyiv&forecast_days=1';
@@ -180,7 +182,260 @@
     }
   }
 
-  // ===== Графики + Офлайн кэш + Резерв Svitlobot =====
+  // ===== Графики + Мульти-источник + Офлайн кэш + Резерв Svitlobot =====
+  function dateStrToNoonTs(dateStr) {
+    const p = String(dateStr || '').split('-');
+    if (p.length !== 3) return '';
+    return String(Math.floor(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12, 0, 0) / 1000));
+  }
+
+  function parseKyivDotDateMs(str) {
+    const m = String(str || '').trim().match(/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})/);
+    if (!m) return 0;
+    const dd = Number(m[1]), mm = Number(m[2]), yy = Number(m[3]), hh = Number(m[4]), mi = Number(m[5]);
+    const targetAsUtc = Date.UTC(yy, mm - 1, dd, hh, mi, 0);
+    const probe = getKyivNowParts(new Date(targetAsUtc));
+    const kp = probe.dateStr.split('-');
+    const kyivAsUtc = Date.UTC(Number(kp[0]), Number(kp[1]) - 1, Number(kp[2]), probe.hour, probe.minute, 0);
+    return targetAsUtc - (kyivAsUtc - targetAsUtc);
+  }
+
+  function formatIsoKyivShort(isoOrMs) {
+    const d = new Date(isoOrMs);
+    if (Number.isNaN(d.getTime())) return '';
+    const p = getKyivNowParts(d);
+    return `${p.dispDate} ${pad2(p.hour)}:${pad2(p.minute)}`;
+  }
+
+  function slotsToHourMap(slots) {
+    const map = {};
+    for (let h = 0; h < 24; h++) {
+      const s1 = slots[h * 2], s2 = slots[h * 2 + 1];
+      if (s1 === 'on' && s2 === 'on') map[String(h + 1)] = 'yes';
+      else if (s1 === 'off' && s2 === 'off') map[String(h + 1)] = 'no';
+      else if (s1 === 'off' && s2 === 'on') map[String(h + 1)] = 'first';
+      else if (s1 === 'on' && s2 === 'off') map[String(h + 1)] = 'second';
+      else if (s1 === 'maybe' && s2 === 'on') map[String(h + 1)] = 'mfirst';
+      else if (s1 === 'on' && s2 === 'maybe') map[String(h + 1)] = 'msecond';
+      else map[String(h + 1)] = 'maybe';
+    }
+    return map;
+  }
+
+  function parseSvitloProxy(raw) {
+    if (!raw) return null;
+    const body = typeof raw.body === 'string' ? JSON.parse(raw.body) : raw.body;
+    if (!body || !Array.isArray(body.regions)) return null;
+    const region = body.regions.find(r => r && (r.cpu === 'odeska-oblast' || String(r.cpu || '').includes('odes')));
+    if (!region || !region.schedule || typeof region.schedule !== 'object') return null;
+
+    const factData = {};
+    const schNames = {};
+    Object.keys(region.schedule).forEach(slug => {
+      const gKey = slug.startsWith('GPV') ? slug : `GPV${slug}`;
+      schNames[gKey] = gKey.replace(/^GPV/, '');
+      const byDate = region.schedule[slug];
+      if (!byDate || typeof byDate !== 'object') return;
+      Object.keys(byDate).forEach(dateStr => {
+        const slotMap = byDate[dateStr];
+        if (!slotMap || typeof slotMap !== 'object') return;
+        const slots = [];
+        let known = 0;
+        for (let h = 0; h < 24; h++) {
+          const hh = pad2(h);
+          [slotMap[`${hh}:00`], slotMap[`${hh}:30`]].forEach(code => {
+            const n = Number(code);
+            if (n === 1) { slots.push('on'); known++; }
+            else if (n === 2) { slots.push('off'); known++; }
+            else slots.push('maybe');
+          });
+        }
+        if (known < 24) return;
+        const dayKey = dateStrToNoonTs(dateStr);
+        if (!dayKey) return;
+        if (!factData[dayKey]) factData[dayKey] = {};
+        factData[dayKey][gKey] = slotsToHourMap(slots);
+      });
+    });
+
+    const tsNum = Number(raw.timestamp || 0);
+    const fetchedAtMs = tsNum > 1e12 ? tsNum : (tsNum > 1e9 ? tsNum * 1000 : Date.now());
+    const updIso = new Date(fetchedAtMs).toISOString();
+    const emergency = Boolean(region.emergency);
+    return {
+      lastUpdated: updIso,
+      dataAgeMin: parseAgeMin(updIso),
+      sourceUpdatedMs: 0,
+      fetchedAtMs,
+      sourceOrder: 2,
+      emergency,
+      ok: true,
+      source: 'ДТЭК (SvitloLive)',
+      fact: { update: formatIsoKyivShort(fetchedAtMs), data: factData },
+      preset: { sch_names: schNames, data: {} },
+      attentionText: emergency ? 'В Одеській області діють екстрені відключення електроенергії (ДТЭК)' : '',
+      cachedAtMs: Date.now()
+    };
+  }
+
+  function parseMrkaktuz(raw) {
+    if (!raw || !raw.schedules || typeof raw.schedules !== 'object') return null;
+    const slugs = (Array.isArray(raw.groups) && raw.groups.length) ? raw.groups : Object.keys(raw.schedules);
+    if (!slugs.length) return null;
+
+    const gKeys = [];
+    const schNames = {};
+    const painted = {};
+    const factDates = new Set();
+
+    slugs.forEach(slug => {
+      const gKey = slug.startsWith('GPV') ? slug : `GPV${slug}`;
+      gKeys.push(gKey);
+      schNames[gKey] = gKey.replace(/^GPV/, '');
+      const intervals = Array.isArray(raw.schedules[slug]?.intervals) ? raw.schedules[slug].intervals : [];
+      intervals.forEach(iv => {
+        if (!iv || iv.origin !== 'fact') return;
+        const startMs = Date.parse(iv.start);
+        const endMs = Date.parse(iv.end);
+        if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) return;
+        const status = iv.kind === 'off' ? 'off' : ((iv.kind === 'possible' || iv.kind === 'maybe') ? 'maybe' : 'on');
+        for (let t = startMs, guard = 0; t < endMs && guard < 96; t += 1800000, guard++) {
+          const info = getKyivNowParts(new Date(t));
+          const slotIdx = info.hour * 2 + (info.minute >= 30 ? 1 : 0);
+          factDates.add(info.dateStr);
+          if (status !== 'on') {
+            if (!painted[info.dateStr]) painted[info.dateStr] = {};
+            if (!painted[info.dateStr][gKey]) painted[info.dateStr][gKey] = {};
+            painted[info.dateStr][gKey][slotIdx] = status;
+          }
+        }
+      });
+    });
+
+    const factData = {};
+    factDates.forEach(dateStr => {
+      const dayKey = dateStrToNoonTs(dateStr);
+      if (!dayKey) return;
+      factData[dayKey] = {};
+      gKeys.forEach(gKey => {
+        const dayPainted = painted[dateStr]?.[gKey] || {};
+        const slots = [];
+        for (let i = 0; i < 48; i++) slots.push(dayPainted[i] || 'on');
+        factData[dayKey][gKey] = slotsToHourMap(slots);
+      });
+    });
+
+    const updIso = String(raw.updatedAt || '');
+    const srcUpd = String(raw.status?.sourceUpdatedAt || '').trim();
+    const sourceUpdatedMs = parseKyivDotDateMs(srcUpd);
+    const fetchedParsed = Date.parse(updIso);
+    const fetchedAtMs = !Number.isNaN(fetchedParsed) ? fetchedParsed : sourceUpdatedMs;
+
+    return {
+      lastUpdated: updIso,
+      dataAgeMin: parseAgeMin(updIso),
+      sourceUpdatedMs,
+      fetchedAtMs,
+      sourceOrder: 1,
+      emergency: false,
+      ok: raw.status ? raw.status.ok !== false : true,
+      source: 'ДТЭК (OEM)',
+      fact: { update: srcUpd || formatIsoKyivShort(updIso), data: factData },
+      preset: { sch_names: schNames, data: {} },
+      attentionText: '',
+      cachedAtMs: Date.now()
+    };
+  }
+
+  function parseBaskerville(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const factUpdate = raw.fact?.update || raw.fact?.updateFact || '';
+    const sourceUpdatedMs = parseKyivDotDateMs(factUpdate);
+    const fetchedParsed = Date.parse(raw.lastUpdated || '');
+    return {
+      lastUpdated: raw.lastUpdated || '',
+      dataAgeMin: parseAgeMin(raw.lastUpdated),
+      sourceUpdatedMs,
+      fetchedAtMs: !Number.isNaN(fetchedParsed) ? fetchedParsed : sourceUpdatedMs,
+      sourceOrder: 3,
+      emergency: false,
+      ok: raw.lastUpdateStatus ? raw.lastUpdateStatus.ok !== false : true,
+      source: 'ДТЭК',
+      fact: raw.fact || {},
+      preset: raw.preset || {},
+      attentionText: raw.attention?.text || '',
+      cachedAtMs: Date.now()
+    };
+  }
+
+  function hasFactDate(candidate, dateStr) {
+    const dk = resolveFactKey(candidate?.fact?.data, dateStr);
+    return Boolean(dk && candidate.fact.data[dk] && Object.keys(candidate.fact.data[dk]).length > 0);
+  }
+
+  function dayDigest(candidate, dateStr) {
+    const dk = resolveFactKey(candidate?.fact?.data, dateStr);
+    if (!dk || !candidate.fact.data[dk]) return '';
+    return Object.keys(candidate.fact.data[dk]).sort().map(g => `${g}:${extractSlots(candidate.fact.data[dk][g]).join('')}`).join('|');
+  }
+
+  function schedulesMatch(a, b, dates) {
+    return dates.every(d => {
+      if (!d) return true;
+      const ha = hasFactDate(a, d), hb = hasFactDate(b, d);
+      return ha === hb && (!ha || dayDigest(a, d) === dayDigest(b, d));
+    });
+  }
+
+  function pickBestSchedule(candidates, todayStr, tmrwStr) {
+    const usable = candidates.filter(c => c?.fact?.data && Object.keys(c.fact.data).length > 0);
+    if (!usable.length) return null;
+    const ranked = usable.slice().sort((a, b) => {
+      const aT = hasFactDate(a, tmrwStr) ? 1 : 0, bT = hasFactDate(b, tmrwStr) ? 1 : 0;
+      if (aT !== bT) return bT - aT;
+      const aD = hasFactDate(a, todayStr) ? 1 : 0, bD = hasFactDate(b, todayStr) ? 1 : 0;
+      if (aD !== bD) return bD - aD;
+      const aOk = a.ok !== false ? 1 : 0, bOk = b.ok !== false ? 1 : 0;
+      if (aOk !== bOk) return bOk - aOk;
+      if (a.sourceUpdatedMs > 0 && b.sourceUpdatedMs > 0 && Math.abs(a.sourceUpdatedMs - b.sourceUpdatedMs) >= 60000) {
+        return b.sourceUpdatedMs - a.sourceUpdatedMs;
+      }
+      if (!schedulesMatch(a, b, [todayStr, tmrwStr])) {
+        const diff = (b.fetchedAtMs || 0) - (a.fetchedAtMs || 0);
+        if (Math.abs(diff) >= 300000) return diff;
+      }
+      return (a.sourceOrder || 9) - (b.sourceOrder || 9);
+    });
+
+    const winner = { ...ranked[0] };
+    const baskerville = candidates.find(c => c?.sourceOrder === 3);
+    const svitloProxy = candidates.find(c => c?.sourceOrder === 2);
+    if (baskerville) {
+      if (!Object.keys(winner.preset?.sch_names || {}).length || !Object.keys(winner.preset?.data || {}).length) {
+        winner.preset = baskerville.preset || winner.preset;
+      }
+      if (!winner.attentionText && baskerville.attentionText) {
+        winner.attentionText = baskerville.attentionText;
+      }
+    }
+    if (svitloProxy?.emergency && !/екстрені|аварійні|не діють/i.test(winner.attentionText || '')) {
+      winner.attentionText = svitloProxy.attentionText;
+    }
+    return winner;
+  }
+
+  async function fetchJsonWithTimeout(url, timeoutMs = 8000) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   function normalizeGroupList(data) {
     let keys = Object.keys(data?.preset?.sch_names || {});
     if (!keys.length && data?.fact?.data) {
@@ -265,7 +520,7 @@
 
   function hydrateScheduleFromCache() {
     try {
-      const raw = localStorage.getItem('odessa_svet_cache_v2');
+      const raw = localStorage.getItem('odessa_svet_cache_v3') || localStorage.getItem('odessa_svet_cache_v2');
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.fact) {
@@ -281,42 +536,39 @@
   async function loadSchedule(manual = false) {
     const btn = document.getElementById('btn-refresh');
     if (manual) btn.classList.add('spinning');
+    const bust = manual ? Date.now() : Math.floor(Date.now() / 60000);
     try {
-      const res = await fetch(`${JSON_URL}?v=${manual ? Date.now() : Math.floor(Date.now() / 60000)}`);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const raw = await res.json();
-      const ageMin = parseAgeMin(raw.lastUpdated);
-      let nextData = {
-        lastUpdated: raw.lastUpdated || '',
-        dataAgeMin: ageMin,
-        ok: raw.lastUpdateStatus ? raw.lastUpdateStatus.ok !== false : true,
-        source: 'ДТЭК',
-        fact: raw.fact || {},
-        preset: raw.preset || {},
-        attentionText: raw.attention?.text || '',
-        cachedAtMs: Date.now()
-      };
-
-      if (!nextData.ok && ageMin > 240) {
+      const settled = await Promise.allSettled([
+        fetchJsonWithTimeout(`${SVITLO_PROXY_URL}?v=${bust}`),
+        fetchJsonWithTimeout(`${MRKAKTUZ_URL}?v=${bust}`),
+        fetchJsonWithTimeout(`${JSON_URL}?v=${bust}`)
+      ]);
+      const parsers = [parseSvitloProxy, parseMrkaktuz, parseBaskerville];
+      const candidates = [];
+      settled.forEach((item, idx) => {
+        if (item.status !== 'fulfilled') return;
         try {
-          const backup = await fetchSvitlobotBackup(state.group);
-          backup.preset = nextData.preset;
-          backup.attentionText = nextData.attentionText;
-          nextData = backup;
+          const parsed = parsers[idx](item.value);
+          if (parsed) candidates.push(parsed);
         } catch (e) {}
-      }
+      });
+
+      const todayParts = getKyivNowParts();
+      const tmrwParts = getTomorrowParts(todayParts);
+      let nextData = pickBestSchedule(candidates, todayParts.dateStr, tmrwParts.dateStr);
+      if (!nextData) throw new Error('Все основные источники недоступны');
 
       state.data = nextData;
       state.isOfflineCache = false;
-      try { localStorage.setItem('odessa_svet_cache_v2', JSON.stringify(nextData)); } catch (e) {}
+      try { localStorage.setItem('odessa_svet_cache_v3', JSON.stringify(nextData)); } catch (e) {}
       renderAll();
-      if (manual) showToast('✨ График обновлён');
+      if (manual) showToast(`✨ График обновлён (${nextData.source})`);
     } catch (err) {
       try {
         const backup = await fetchSvitlobotBackup(state.group);
         state.data = backup;
         state.isOfflineCache = false;
-        try { localStorage.setItem('odessa_svet_cache_v2', JSON.stringify(backup)); } catch (e) {}
+        try { localStorage.setItem('odessa_svet_cache_v3', JSON.stringify(backup)); } catch (e) {}
         renderAll();
         if (manual) showToast('📡 Подключён резервный источник');
       } catch (e2) {

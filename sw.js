@@ -1,4 +1,4 @@
-const CACHE_NAME = 'odessa-svet-v2';
+const CACHE_NAME = 'odessa-svet-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -44,7 +44,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.hostname === 'raw.githubusercontent.com' || url.hostname.indexOf('open-meteo.com') !== -1) {
+  if (
+    url.hostname === 'raw.githubusercontent.com' ||
+    url.hostname === 'dtek-api.svitlo-proxy.workers.dev' ||
+    url.hostname.indexOf('open-meteo.com') !== -1
+  ) {
     event.respondWith(
       fetch(event.request).then((resp) => {
         if (resp && resp.ok) {
